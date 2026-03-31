@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=0">
+    <title>Pro Racer: Grand City</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@900&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Montserrat', sans-serif; }
+        body { background: #000; overflow: hidden; touch-action: none; }
+        
+        /* Realistic Dashboard */
+        #hud {
+            position: absolute; bottom: 20px; left: 20px; z-index: 10;
+            color: white; pointer-events: none; display: none;
+        }
+        .speedo { font-size: 3rem; font-style: italic; text-shadow: 2px 2px 10px rgba(0,0,0,0.5); }
+        .gear { color: #f00; font-size: 1.2rem; }
+
+        /* GTA-Style Pedals */
+        #controls {
+            position: absolute; bottom: 30px; right: 30px; width: 220px;
+            display: none; flex-direction: column; gap: 15px; z-index: 20;
+        }
+        .pedal {
+            height: 80px; width: 100%; background: rgba(255,255,255,0.1);
+            border: 2px solid white; border-radius: 10px; color: white;
+            display: flex; align-items: center; justify-content: center; font-weight: 900;
+        }
+        #steering {
+            position: absolute; bottom: 30px; left: 30px; width: 180px;
+            display: none; justify-content: space-between; z-index: 20;
+        }
+        .steer-btn { width: 80px; height: 80px; background: rgba(255,255,255,0.1); border: 2px solid white; border-radius: 50%; display:flex; align-items:center; justify-content:center; color:white; }
+
+        #loading {
+            position: absolute; width: 100%; height: 100%; background: #000;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            z-index: 100; color: white;
+        }
+        .start-btn { padding: 20px 60px; background: white; color: black; border: none; font-size: 1.5rem; cursor: pointer; margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <div id="loading">
+        <h1 style="letter-spacing: 10px;">GRAND CITY</h1>
+        <p>ULTRA REALISTIC MOBILE SIMULATOR</p>
+        <button class="start-btn" onclick="initGame()">ENTER CITY</button>
+    </div>
+
+    <div id="hud">
+        <div class="gear">POSITION: D</div>
+        <div class="speedo"><span id="speed-val">0</span> KM/H</div>
+    </div>
+
+    <div id="steering">
+        <div class="steer-btn" id="btn-left">L</div>
+        <div class="steer-btn" id="btn-right">R</div>
+    </div>
+
+    <div id="controls">
+        <div class="pedal" id="btn-gas" style="background: rgba(0,255,100,0.2); height: 120px;">ACCEL</div>
+        <div class="pedal" id="btn-brake" style="background: rgba(255,0,0,0.2);">BRAKE</div>
+    </div>
+
+    <script>
+        let scene, camera, renderer, car, road, sun;
+        let speed = 0, targetSpeed = 0, steerAngle = 0;
+        let input = { gas: false, brake: false, left: false, right: false };
+
+        function initGame() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('hud').style.display = 'block';
+            document.getElementById('controls').style.display = 'flex';
+            document.getElementById('steering').style.display = 'flex';
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb); // Realistic Blue Sky
+            scene.fog = new THREE.Fog(0x87ceeb, 50, 300);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            document.body.appendChild(renderer.domElement);
+
+            // Lighting (Daylight)
+            const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+            scene.add(ambient);
+            sun = new THREE.DirectionalLight(0xffffff, 1.2);
+            sun.position.set(100, 100, 50);
+            sun.castShadow = true;
+            scene.add(sun);
+
+            // Realistic Road
+            const roadGeo = new THREE.PlaneGeometry(25, 2000);
+            const roadMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8 });
+            road = new THREE.Mesh(roadGeo, roadMat);
+            road.rotation.x = -Math.PI / 2;
+            road.receiveShadow = true;
+            scene.add(road);
+
+            // Road Lines
+            for(let i=0; i<100; i++) {
+                const line = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 5), new THREE.MeshBasicMaterial({color: 0xffffff}));
+                line.rotation.x = -Math.PI / 2;
+                line.position.set(0, 0.02, -i * 20);
+                scene.add(line);
+            }
+
+            // High-Detail Car Body
+            car = new THREE.Group();
+            const body = new THREE.Mesh(
+                new THREE.BoxGeometry(2.2, 0.8, 4.5),
+                new THREE.MeshPhysicalMaterial({ color: 0xff0000, metalness: 1, roughness: 0.1, clearcoat: 1 })
+            );
+            body.position.y = 0.6;
+            body.castShadow = true;
+            car.add(body);
+
+            const glass = new THREE.Mesh(
+                new THREE.BoxGeometry(1.8, 0.6, 2),
+                new THREE.MeshPhysicalMaterial({ color: 0x000000, transmission: 0.5, thickness: 1 })
+            );
+            glass.position.set(0, 1.2, 0);
+            car.add(glass);
+
+            // Wheels
+            const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.4, 16);
+            const wheelMat = new THREE.MeshStandardMaterial({color: 0x111111});
+            for(let i=0; i<4; i++) {
+                const w = new THREE.Mesh(wheelGeo, wheelMat);
+                w.rotation.z = Math.PI / 2;
+                w.position.set(i < 2 ? 1.1 : -1.1, 0.4, i % 2 === 0 ? 1.5 : -1.5);
+                car.add(w);
+            }
+
+            scene.add(car);
+
+            // Realistic Buildings
+            for(let i=0; i<40; i++) {
+                const h = 20 + Math.random() * 60;
+                const b = new THREE.Mesh(
+                    new THREE.BoxGeometry(15, h, 15),
+                    new THREE.MeshStandardMaterial({ color: 0x888888, roughness: 0.5 })
+                );
+                b.position.set(i % 2 === 0 ? -25 : 25, h/2, -i * 40);
+                scene.add(b);
+            }
+
+            setupControls();
+            animate();
+        }
+
+        function setupControls() {
+            const bind = (id, key) => {
+                const el = document.getElementById(id);
+                el.ontouchstart = (e) => { e.preventDefault(); input[key] = true; };
+                el.ontouchend = () => input[key] = false;
+            };
+            bind('btn-gas', 'gas');
+            bind('btn-brake', 'brake');
+            bind('btn-left', 'left');
+            bind('btn-right', 'right');
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            
+            // Physics
+            if (input.gas) speed = Math.min(speed + 0.5, 220);
+            else if (input.brake) speed = Math.max(speed - 1.5, 0);
+            else speed = Math.max(speed - 0.2, 0); // Friction
+
+            if (input.left) steerAngle = THREE.MathUtils.lerp(steerAngle, 0.04, 0.1);
+            else if (input.right) steerAngle = THREE.MathUtils.lerp(steerAngle, -0.04, 0.1);
+            else steerAngle = THREE.MathUtils.lerp(steerAngle, 0, 0.1);
+
+            car.position.x -= steerAngle * (speed / 50);
+            car.position.z -= speed / 10;
+            car.rotation.y = steerAngle * 5;
+            car.rotation.z = -steerAngle * 2; // Suspension lean
+
+            // Infinite World Loop
+            if(car.position.z < -1000) car.position.z = 0;
+
+            // GTA Camera Follow
+            const camTarget = new THREE.Vector3(car.position.x, car.position.y + 3, car.position.z + 10);
+            camera.position.lerp(camTarget, 0.1);
+            camera.lookAt(car.position.x, car.position.y + 1, car.position.z - 5);
+
+            document.getElementById('speed-val').innerText = Math.floor(speed);
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
